@@ -12,7 +12,17 @@ async function bootstrap(): Promise<void> {
     logger.info('Connected to MongoDB database via Prisma');
 
     server = app.listen(config.port, () => {
-      logger.info(`Server running on port ${config.port} in ${config.env} mode`);
+      const baseUrl = `http://localhost:${config.port}`;
+      logger.info(`Server started successfully`, {
+        environment: config.env,
+        serverUrl: baseUrl,
+        apiBaseUrl: `${baseUrl}/api/v1`,
+        healthCheck: `${baseUrl}/api/v1/health`,
+      });
+      logger.info(`Environment  : ${config.env}`);
+      logger.info(`Server URL   : ${baseUrl}`);
+      logger.info(`API Base URL : ${baseUrl}/api/v1`);
+      logger.info(`Health Check : ${baseUrl}/api/v1/health`);
     });
   } catch (error) {
     logger.error('Failed to start server:', error);
