@@ -18,3 +18,34 @@ logs/
 Thumbs.db
 .vscode/
 .idea/
+
+# Prisma
+.prisma/
+generated/client/
+
+# TypeScript
+*.tsbuildinfo
+.tspublish
+
+# Swagger output
+swagger.json
+
+# Uploads
+uploads/
+
+# Docker
+.dockerignore
+
+# Big datasets
+*.csv
+*.json
+*.db
+*.sqlite
+
+# Backup files
+*.bak
+*.backup
+
+# Runtime stuff
+*.pid
+*.seed
