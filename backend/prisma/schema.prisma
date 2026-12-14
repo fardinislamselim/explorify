@@ -15,6 +15,11 @@ enum UserRole {
   ADMIN
 }
 
+enum UserStatus {
+  active
+  blocked
+}
+
 enum RoomStatus {
   AVAILABLE
   OCCUPIED
@@ -40,18 +45,35 @@ enum PaymentStatus {
 }
 
 model User {
-  id           String    @id @default(auto()) @map("_id") @db.ObjectId
-  email        String    @unique
-  passwordHash String
-  fullName     String
-  phone        String?
-  role         UserRole  @default(GUEST)
-  isActive     Boolean   @default(true)
-  bookings     Booking[]
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
+  id                  String        @id @default(auto()) @map("_id") @db.ObjectId
+  email               String        @unique
+  passwordHash        String
+  fullName            String
+  phone               String?
+  role                UserRole      @default(GUEST)
+  status              UserStatus    @default(active)
+  isDeleted           Boolean       @default(false)
+  needsPasswordChange Boolean       @default(false)
+  passwordChangedAt   DateTime?
+  verification        Verification?
+  bookings            Booking[]
+  createdAt           DateTime      @default(now())
+  updatedAt           DateTime      @updatedAt
 
   @@map("users")
+}
+
+model Verification {
+  id        String    @id @default(auto()) @map("_id") @db.ObjectId
+  userId    String    @unique @db.ObjectId
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  otp       String?
+  expiresAt DateTime?
+  status    Boolean   @default(false)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  @@map("verifications")
 }
 
 model Property {
