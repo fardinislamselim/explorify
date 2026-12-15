@@ -19,11 +19,33 @@ import {
 } from "@/types/auth.types";
 
 export const AUTH_QUERY_KEY = ["auth", "me"] as const;
+const AUTH_SESSION_COOKIE = "auth_session";
 
 interface BackendErrorResponse {
   message?: string;
   errorSources?: { path?: string; message?: string }[];
 }
+
+const setAuthSession = (accessToken: string) => {
+  if (typeof window === "undefined") return;
+  localStorage.setItem(ACCESS_TOKEN_KEY, accessToken);
+  document.cookie = `${AUTH_SESSION_COOKIE}=1; path=/; max-age=${7 * 24 * 60 * 60}; SameSite=Lax`;
+};
+
+const clearAuthSession = () => {
+  if (typeof window === "undefined") return;
+  localStorage.removeItem(ACCESS_TOKEN_KEY);
+  document.cookie = `${AUTH_SESSION_COOKIE}=; path=/; max-age=0; SameSite=Lax`;
+};
+
+const getSafeRedirectPath = (): string => {
+  if (typeof window === "undefined") return APP_ROUTES.HOME;
+  const redirect = new URLSearchParams(window.location.search).get("redirect");
+  if (redirect && redirect.startsWith("/") && !redirect.startsWith("//")) {
+    return redirect;
+  }
+  return APP_ROUTES.HOME;
+};
 
 export const getApiErrorMessage = (error: unknown, fallback = "Something went wrong"): string => {
   if (error instanceof AxiosError) {
@@ -46,12 +68,16 @@ export const getApiErrorMessage = (error: unknown, fallback = "Something went wr
 
 const emptySubscribe = () => () => {};
 
-export function useCurrentUser() {
-  const hasToken = useSyncExternalStore(
+export function useHasAuthToken(): boolean {
+  return useSyncExternalStore(
     emptySubscribe,
     () => Boolean(localStorage.getItem(ACCESS_TOKEN_KEY)),
     () => false
   );
+}
+
+export function useCurrentUser() {
+  const hasToken = useHasAuthToken();
 
   return useQuery({
     queryKey: AUTH_QUERY_KEY,
@@ -73,7 +99,12 @@ export function useLogin() {
     onSuccess: (res) => {
       toast.success(res.message);
       const email = encodeURIComponent(res.data.email);
-      router.push(`${APP_ROUTES.VERIFY_OTP}?email=${email}&mode=login`);
+      const redirect =
+        typeof window !== "undefined"
+          ? new URLSearchParams(window.location.search).get("redirect")
+          : null;
+      const redirectParam = redirect ? `&redirect=${encodeURIComponent(redirect)}` : "";
+      router.push(`${APP_ROUTES.VERIFY_OTP}?email=${email}&mode=login${redirectParam}`);
     },
     onError: (error) => {
       toast.error(getApiErrorMessage(error, "Failed to sign in"));
@@ -88,12 +119,10 @@ export function useVerifyLoginOtp() {
   return useMutation({
     mutationFn: (payload: IVerifyOtpPayload) => authService.verifyLoginOtp(payload),
     onSuccess: (res) => {
-      if (typeof window !== "undefined") {
-        localStorage.setItem(ACCESS_TOKEN_KEY, res.data.accessToken);
-      }
+      setAuthSession(res.data.accessToken);
       queryClient.setQueryData(AUTH_QUERY_KEY, res.data.user);
       toast.success(res.message);
-      router.push(APP_ROUTES.HOME);
+      router.push(getSafeRedirectPath());
     },
     onError: (error) => {
       toast.error(getApiErrorMessage(error, "Invalid verification code"));
@@ -124,12 +153,10 @@ export function useVerifyOtp() {
   return useMutation({
     mutationFn: (payload: IVerifyOtpPayload) => authService.verifyOtp(payload),
     onSuccess: (res) => {
-      if (typeof window !== "undefined") {
-        localStorage.setItem(ACCESS_TOKEN_KEY, res.data.accessToken);
-      }
+      setAuthSession(res.data.accessToken);
       queryClient.setQueryData(AUTH_QUERY_KEY, res.data.user);
       toast.success(res.message);
-      router.push(APP_ROUTES.HOME);
+      router.push(getSafeRedirectPath());
     },
     onError: (error) => {
       toast.error(getApiErrorMessage(error, "Verification failed"));
@@ -187,18 +214,14 @@ export function useLogout() {
   return useMutation({
     mutationFn: () => authService.logout(),
     onSuccess: (res) => {
-      if (typeof window !== "undefined") {
-        localStorage.removeItem(ACCESS_TOKEN_KEY);
-      }
+      clearAuthSession();
       queryClient.setQueryData(AUTH_QUERY_KEY, null);
       queryClient.removeQueries({ queryKey: AUTH_QUERY_KEY });
       toast.success(res.message);
       router.push(APP_ROUTES.LOGIN);
     },
     onError: (error) => {
-      if (typeof window !== "undefined") {
-        localStorage.removeItem(ACCESS_TOKEN_KEY);
-      }
+      clearAuthSession();
       queryClient.setQueryData(AUTH_QUERY_KEY, null);
       toast.error(getApiErrorMessage(error, "Signed out locally"));
       router.push(APP_ROUTES.LOGIN);
