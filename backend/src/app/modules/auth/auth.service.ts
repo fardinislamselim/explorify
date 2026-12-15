@@ -6,6 +6,7 @@ import { ApiError } from '../../errors/ApiError';
 import { logger } from '../../lib/logger';
 import { prisma } from '../../lib/prisma';
 import { sendOtpEmail } from '../../utils/sendEmail';
+
 import {
   IAuthResponse,
   IChangePasswordPayload,
@@ -15,6 +16,7 @@ import {
   IResendOtpPayload,
   IResetPasswordPayload,
   ISanitizedUser,
+  IVerifyLoginOtpPayload,
   IVerifyOtpPayload,
 } from './auth.interface';
 import { comparePassword, createToken, generateOtp, hashPassword, verifyToken } from './auth.utils';
@@ -222,9 +224,19 @@ const loginUser = async (payload: ILoginPayload): Promise<IAuthResponse> => {
     throw new ApiError(status.UNAUTHORIZED, MESSAGES.AUTH.INVALID_CREDENTIALS);
   }
 
+  // Verify password
   const isPasswordValid = await comparePassword(payload.password, user.passwordHash);
   if (!isPasswordValid) {
     throw new ApiError(status.UNAUTHORIZED, MESSAGES.AUTH.INVALID_CREDENTIALS);
+  }
+
+  // Verify OTP (second factor)
+  if (!user.verification?.otp || user.verification.otp !== payload.otp) {
+    throw new ApiError(status.UNAUTHORIZED, MESSAGES.AUTH.OTP_INVALID);
+  }
+
+  if (!user.verification.expiresAt || user.verification.expiresAt < new Date()) {
+    throw new ApiError(status.UNAUTHORIZED, MESSAGES.AUTH.OTP_EXPIRED);
   }
 
   assertAccountAccessible(user);
@@ -235,6 +247,111 @@ const loginUser = async (payload: ILoginPayload): Promise<IAuthResponse> => {
     accessToken,
     refreshToken,
     user: sanitizeUser(user),
+  };
+};
+
+// NEW: Step 1 - Login with email+password, send OTP, no tokens yet
+const login = async (payload: ILoginPayload): Promise<{ email: string; otpRequired: true; message: string }> => {
+  // Check if user exists
+  const user = await prisma.user.findFirst({
+    where: { email: payload.email, isDeleted: false },
+  });
+
+  if (!user) {
+    throw new ApiError(status.NOT_FOUND, MESSAGES.AUTH.USER_NOT_FOUND);
+  }
+
+  // Verify password
+  const isPasswordValid = await comparePassword(payload.password, user.passwordHash);
+  if (!isPasswordValid) {
+    throw new ApiError(status.UNAUTHORIZED, MESSAGES.AUTH.INVALID_CREDENTIALS);
+  }
+
+  // Generate OTP
+  const otp = generateOtp();
+  const expiresAt = new Date(Date.now() + OTP_EXPIRY_MINUTES * 60 * 1000);
+
+  // Update verification record
+  await prisma.verification.upsert({
+    where: { userId: user.id },
+    update: {
+      otp,
+      expiresAt,
+      status: false,
+    },
+    create: {
+      userId: user.id,
+      otp,
+      expiresAt,
+      status: false,
+    },
+  });
+
+  // Send OTP email
+  await sendOtpEmail({
+    to: user.email,
+    subject: 'Explorify Login OTP',
+    heading: 'Login Verification Code',
+    fullName: user.fullName,
+    message:
+      'Your login verification code is: ' + otp + '. This code will expire in 10 minutes.',
+    otp,
+    expiryMinutes: OTP_EXPIRY_MINUTES,
+  });
+
+  if (config.isDevelopment) {
+    logger.info(`[DEV OTP] Login OTP for ${user.email}: ${otp}`);
+  }
+
+  return { email: user.email, otpRequired: true, message: 'OTP sent to your email' };
+};
+
+// NEW: Step 2 - Verify OTP and issue tokens
+const verifyLoginOtp = async (payload: IVerifyLoginOtpPayload): Promise<IAuthResponse> => {
+  const user = await prisma.user.findFirst({
+    where: { email: payload.email, isDeleted: false },
+    include: { verification: true },
+  });
+
+  if (!user) {
+    throw new ApiError(status.NOT_FOUND, MESSAGES.AUTH.USER_NOT_FOUND);
+  }
+
+  // Verify OTP
+  if (!user.verification?.otp || user.verification.otp !== payload.otp) {
+    throw new ApiError(status.UNAUTHORIZED, MESSAGES.AUTH.OTP_INVALID);
+  }
+
+  // Verify OTP hasn't expired
+  if (!user.verification.expiresAt || user.verification.expiresAt < new Date()) {
+    throw new ApiError(status.UNAUTHORIZED, MESSAGES.AUTH.OTP_EXPIRED);
+  }
+
+  // Clear OTP fields and mark account as verified
+  const updatedUser = await prisma.user.update({
+    where: { id: user.id },
+    data: {
+      verification: {
+        update: {
+          status: true,
+          otp: null,
+          expiresAt: null,
+        },
+      },
+    },
+    include: { verification: true },
+  });
+
+  // Verify account accessible (use updatedUser to get fresh verification status)
+  assertAccountAccessible(updatedUser);
+
+  // Issue tokens
+  const { accessToken, refreshToken } = issueTokens(updatedUser);
+
+  return {
+    accessToken,
+    refreshToken,
+    user: sanitizeUser(updatedUser),
   };
 };
 
@@ -422,6 +539,8 @@ export const AuthService = {
   verifyOtp,
   resendOtp,
   loginUser,
+  login,
+  verifyLoginOtp,
   refreshAccessToken,
   forgotPassword,
   verifyResetOtp,

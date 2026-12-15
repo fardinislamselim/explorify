@@ -10,6 +10,7 @@ import {
   registerSchema,
   resendOtpSchema,
   resetPasswordSchema,
+  verifyLoginOtpSchema,
   verifyOtpSchema,
 } from './auth.validation';
 
@@ -19,6 +20,7 @@ router.post('/register', validateRequest(registerSchema), AuthController.registe
 router.post('/verify-otp', validateRequest(verifyOtpSchema), AuthController.verifyOtp);
 router.post('/resend-otp', validateRequest(resendOtpSchema), AuthController.resendOtp);
 router.post('/login', validateRequest(loginSchema), AuthController.login);
+router.post('/verify-login-otp', validateRequest(verifyLoginOtpSchema), AuthController.verifyLoginOtp);
 router.post('/refresh-token', validateRequest(refreshTokenSchema), AuthController.refreshToken);
 router.post(
   '/forgot-password',

@@ -10,6 +10,18 @@ export interface IRegisterPayload {
 export interface ILoginPayload {
   email: string;
   password: string;
+  otp?: string;
+}
+
+export interface ILoginOtpPayload {
+  email: string;
+  otp: string;
+  password: string;
+}
+
+export interface IVerifyLoginOtpPayload {
+  email: string;
+  otp: string;
 }
 
 export interface IVerifyOtpPayload {
