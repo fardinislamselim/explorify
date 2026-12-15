@@ -1,7 +1,7 @@
 import { prisma } from '../../lib/prisma';
 import { MESSAGES } from '../../constants/messages';
 import { ApiError } from '../../errors/ApiError';
-import { updateMyProfileSchema, updateUserRoleOrStatusSchema } from './users.validation';
+import { updateMyProfileSchema, profileCompletionSchema, updateUserRoleOrStatusSchema } from './users.validation';
 import { z } from 'zod';
 
 const getMyProfile = async (userId: string) => {
@@ -36,6 +36,32 @@ const updateMyProfile = async (userId: string, payload: z.infer<typeof updateMyP
   return updatedUser;
 };
 
+export const isProfileCompleted = (payload: {
+  fullName?: string;
+  phone?: string;
+  address?: string;
+  nidOrPassport?: string;
+}): boolean => {
+  const coreFields = [payload.fullName, payload.phone, payload.address, payload.nidOrPassport];
+  return coreFields.every((field) => field && field.trim().length > 0);
+};
+
+const updateUserProfile = async (userId: string, avatarUrl: string | undefined, payload: z.infer<typeof profileCompletionSchema>['body']) => {
+  const updatedUser = await prisma.user.update({
+    where: { id: userId },
+    data: {
+      ...payload,
+      avatar: avatarUrl,
+      isProfileCompleted: isProfileCompleted(payload),
+    },
+  });
+
+  const { passwordHash: _password, ...userWithoutSensitive } = updatedUser;
+
+  return userWithoutSensitive;
+};
+
+// Keep existing functions for backward compatibility
 const getAllUsers = async (
   page: number = 1,
   limit: number = 10,
@@ -124,6 +150,7 @@ const updateUserRoleOrStatus = async (id: string, payload: z.infer<typeof update
 export const UserService = {
   getMyProfile,
   updateMyProfile,
+  updateUserProfile,
   getAllUsers,
   getSingleUser,
   updateUserRoleOrStatus,
