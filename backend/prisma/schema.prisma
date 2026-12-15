@@ -48,7 +48,7 @@ model User {
   id                  String        @id @default(auto()) @map("_id") @db.ObjectId
   email               String        @unique
   passwordHash        String
-  fullName            String
+  fullName            String?       @db.String
   phone               String?
   role                UserRole      @default(GUEST)
   status              UserStatus    @default(active)
@@ -57,6 +57,16 @@ model User {
   passwordChangedAt   DateTime?
   verification        Verification?
   bookings            Booking[]
+  avatar              String?       @db.String
+  gender              String?       @db.String
+  dateOfBirth         String?       @db.String
+  address             String?       @db.String
+  city                String?       @db.String
+  country             String?       @db.String
+  nidOrPassport       String?       @db.String
+  emergencyContactName String?      @db.String
+  emergencyContactPhone String?     @db.String
+  isProfileCompleted  Boolean       @default(false)
   createdAt           DateTime      @default(now())
   updatedAt           DateTime      @updatedAt
 

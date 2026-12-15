@@ -2,9 +2,13 @@ import { Request, Response } from 'express';
 import { catchAsync } from '../../utils/catchAsync';
 import { sendResponse } from '../../utils/sendResponse';
 import { UserService } from './users.service';
+import { uploadToCloudinary } from '../../utils/cloudinary';
+import { profileCompletionSchema } from './users.validation';
 import { updateMyProfileSchema, updateUserRoleOrStatusSchema } from './users.validation';
+import { isProfileCompleted } from './users.service';
 import { ApiError } from '../../errors/ApiError';
 import { MESSAGES } from '../../constants/messages';
+import { z } from 'zod';
 
 const HTTP_OK = 200;
 const HTTP_BAD_REQUEST = 400;
@@ -105,10 +109,40 @@ const updateUserRoleOrStatus = catchAsync(async (req: Request, res: Response) =>
   });
 });
 
+const updateUserProfile = catchAsync(async (req: Request, res: Response) => {
+  const userId = req.user?.userId;
+
+  if (!userId) {
+    throw new ApiError(HTTP_NOT_FOUND, MESSAGES.AUTH.UNAUTHORIZED);
+  }
+
+  let avatarUrl: string | undefined;
+  if (req.file) {
+    avatarUrl = await uploadToCloudinary((req.file as any).buffer, 'hostel_management/avatars');
+  }
+
+  // Build payload from body (validateRequest already parsed req.body)
+  const payload: z.infer<typeof profileCompletionSchema>['body'] = {
+    ...req.body,
+    avatar: avatarUrl,
+    isProfileCompleted: isProfileCompleted(req.body as any),
+  };
+
+  const user = await UserService.updateUserProfile(userId, avatarUrl, payload);
+
+  sendResponse(res, {
+    success: true,
+    statusCode: HTTP_OK,
+    message: MESSAGES.COMMON.UPDATED,
+    data: user,
+  });
+});
+
 export const UserController = {
   getMyProfile,
   updateMyProfile,
   getAllUsers,
   getSingleUser,
   updateUserRoleOrStatus,
+  updateUserProfile,
 };
