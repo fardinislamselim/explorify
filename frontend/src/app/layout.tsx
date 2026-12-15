@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { Plus_Jakarta_Sans, Poppins } from "next/font/google";
 import { Toaster } from "sonner";
+import { Footer } from "@/components/layout/Footer";
+import { Navbar } from "@/components/layout/Navbar";
 import { AppProviders } from "@/providers/AppProviders";
 import "./globals.css";
 
@@ -20,7 +22,7 @@ const plusJakartaSans = Plus_Jakarta_Sans({
 
 export const metadata: Metadata = {
   title: "Explorify | Hostel & Hotel Management System",
-  description: "Explorify Hostel & Hotel Management and Booking Platform",
+  description: "Discover memorable stays, wherever your next journey takes you.",
 };
 
 export default function RootLayout({
@@ -34,9 +36,11 @@ export default function RootLayout({
       suppressHydrationWarning
       className={`${poppins.variable} ${plusJakartaSans.variable} h-full antialiased`}
     >
-      <body suppressHydrationWarning className="flex min-h-full flex-col">
+      <body suppressHydrationWarning className="flex min-h-full flex-col bg-[#fcfcfc]">
         <AppProviders>
-          {children}
+          <Navbar />
+          <main className="flex-1">{children}</main>
+          <Footer />
           <Toaster richColors position="top-right" />
         </AppProviders>
       </body>
