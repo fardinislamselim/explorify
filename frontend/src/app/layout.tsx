@@ -1,8 +1,6 @@
 import type { Metadata } from "next";
 import { Plus_Jakarta_Sans, Poppins } from "next/font/google";
 import { Toaster } from "sonner";
-import { Footer } from "@/components/layout/Footer";
-import { Navbar } from "@/components/layout/Navbar";
 import { AppProviders } from "@/providers/AppProviders";
 import "./globals.css";
 
@@ -38,9 +36,7 @@ export default function RootLayout({
     >
       <body suppressHydrationWarning className="flex min-h-full flex-col bg-[#fcfcfc]">
         <AppProviders>
-          <Navbar />
-          <main className="flex-1">{children}</main>
-          <Footer />
+          {children}
           <Toaster richColors position="top-right" />
         </AppProviders>
       </body>
