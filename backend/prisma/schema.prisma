@@ -44,10 +44,52 @@ enum PaymentStatus {
   REFUNDED
 }
 
+enum ReviewStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+// enum ReviewRating {
+//   ONE
+//   TWO
+//   THREE
+//   FOUR
+//   FIVE
+// }
+
+enum ReportCategory {
+  SERVICE
+  STAFF_BEHAVIOR
+  ROOM_ISSUE
+  CLEANLINESS
+  BOOKING_ISSUE
+  PAYMENT_ISSUE
+  FACILITY_ISSUE
+  PROPERTY_ISSUE
+  OTHER
+}
+
+enum ReportStatus {
+  PENDING
+  UNDER_REVIEW
+  RESOLVED
+  REJECTED
+  CLOSED
+}
+
+enum ReportPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
 model User {
   id                  String        @id @default(auto()) @map("_id") @db.ObjectId
   email               String        @unique
   passwordHash        String
+  avatar     String?
   fullName            String
   phone               String?
   role                UserRole      @default(GUEST)
@@ -59,6 +101,13 @@ model User {
   bookings            Booking[]
   createdAt           DateTime      @default(now())
   updatedAt           DateTime      @updatedAt
+  reviews             Review[]
+
+  submittedReports Report[] @relation("ReportReporter")
+
+  reportedReports Report[] @relation("ReportedUser")
+
+  assignedReports Report[] @relation("ReportAssignedTo")
 
   @@map("users")
 }
@@ -89,6 +138,8 @@ model Property {
   rooms       Room[]
   createdAt   DateTime       @default(now())
   updatedAt   DateTime       @updatedAt
+  reviews     Review[]
+  reports     Report[]
 
   @@map("properties")
 }
@@ -141,6 +192,89 @@ model Booking {
   notes         String?
   createdAt     DateTime      @default(now())
   updatedAt     DateTime      @updatedAt
+  reviews       Review?
+  reports       Report[]
 
   @@map("bookings")
+}
+
+model Review {
+  id String @id @default(auto()) @map("_id") @db.ObjectId
+
+  userId String @db.ObjectId
+  user   User   @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  propertyId String   @db.ObjectId
+  property   Property @relation(fields: [propertyId], references: [id], onDelete: Restrict)
+
+  bookingId String  @unique @db.ObjectId
+  booking   Booking @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+
+  rating  Int
+  title   String?
+  comment String
+  images  String[]
+
+  status ReviewStatus @default(PENDING)
+
+  // Hotel Admin Reply
+  reply     String?
+  repliedAt DateTime?
+
+  helpfulCount Int @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([propertyId, status])
+  @@index([userId])
+  @@index([createdAt])
+  @@map("reviews")
+}
+
+model Report {
+  id String @id @default(auto()) @map("_id") @db.ObjectId
+
+  // Who submitted the report
+  reporterId String @db.ObjectId
+  reporter   User   @relation("ReportReporter", fields: [reporterId], references: [id], onDelete: Restrict)
+
+  // Which property is reported
+  propertyId String?   @db.ObjectId
+  property   Property? @relation(fields: [propertyId], references: [id])
+
+  // Related booking (optional)
+  bookingId String?  @db.ObjectId
+  booking   Booking? @relation(fields: [bookingId], references: [id])
+
+  // Report against a staff member (optional)
+  reportedUserId String? @db.ObjectId
+  reportedUser   User?   @relation("ReportedUser", fields: [reportedUserId], references: [id])
+
+  category    ReportCategory
+  subject     String
+  description String
+
+  images String[]
+
+  priority ReportPriority @default(MEDIUM)
+  status   ReportStatus   @default(PENDING)
+
+  // Admin handling
+  assignedToId String? @db.ObjectId
+  assignedTo   User?   @relation("ReportAssignedTo", fields: [assignedToId], references: [id])
+
+  adminNote  String?
+  resolution String?
+  resolvedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([reporterId])
+  @@index([propertyId, status])
+  @@index([status, priority])
+  @@index([assignedToId])
+  @@index([createdAt])
+  @@map("reports")
 }

@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { authRoutes } from '../modules/auth/auth.route';
 import { healthRoutes } from '../modules/health/health.route';
+import { reviewRoutes } from '../modules/review/review.route';
 
 const router = Router();
 
@@ -18,6 +19,10 @@ const moduleRoutes: IModuleRoute[] = [
     path: '/auth',
     route: authRoutes,
   },
+  {
+    path: '/reviews',
+    route: reviewRoutes,
+  }
 ];
 
 moduleRoutes.forEach((route) => {
