@@ -54,7 +54,21 @@ const resendOtp = catchAsync(async (req: Request, res: Response) => {
 });
 
 const login = catchAsync(async (req: Request, res: Response) => {
-  const result = await AuthService.loginUser(req.body);
+  const result = await AuthService.login(req.body);
+  sendResponse(res, {
+    success: true,
+    statusCode: status.OK,
+    message: MESSAGES.AUTH.OTP_SENT,
+    data: {
+      email: result.email,
+      otpRequired: result.otpRequired,
+      message: result.message,
+    },
+  });
+});
+
+const verifyLoginOtp = catchAsync(async (req: Request, res: Response) => {
+  const result = await AuthService.verifyLoginOtp(req.body);
   setRefreshTokenCookie(res, result.refreshToken);
 
   sendResponse(res, {
@@ -163,6 +177,7 @@ export const AuthController = {
   verifyOtp,
   resendOtp,
   login,
+  verifyLoginOtp,
   refreshToken,
   forgotPassword,
   verifyResetOtp,

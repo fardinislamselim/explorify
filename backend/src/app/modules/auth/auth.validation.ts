@@ -25,6 +25,13 @@ export const loginSchema = z.object({
   }),
 });
 
+export const verifyLoginOtpSchema = z.object({
+  body: z.object({
+    email: z.string().trim().email('Please provide a valid email address').toLowerCase(),
+    otp: z.string().trim().length(6, 'Verification code must be 6 digits'),
+  }),
+});
+
 export const verifyOtpSchema = z.object({
   body: z.object({
     email: z.string().trim().email('Please provide a valid email address').toLowerCase(),
