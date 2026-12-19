@@ -58,7 +58,7 @@ backend/
 
 ## Environment Variables
 
-`.env` ফাইলে নিচের ভেরিয়েবলগুলো সেট করুন (আসল সিক্রেট/ক্রেডেনশিয়াল Git-এ রাখবেন না):
+`.env` 
 
 ```env
 # Server & Environment
