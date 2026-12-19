@@ -17,30 +17,37 @@ const devFormat = combine(
 
 const prodFormat = combine(timestamp(), errors({ stack: true }), json());
 
-const logsDir = path.join(process.cwd(), 'logs');
+const isServerless = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
 
 const transports: winston.transport[] = [
   new winston.transports.Console({
     format: config.isProduction ? prodFormat : devFormat,
   }),
-  new DailyRotateFile({
-    dirname: logsDir,
-    filename: 'error-%DATE%.log',
-    datePattern: 'YYYY-MM-DD',
-    level: 'error',
-    maxSize: '20m',
-    maxFiles: '14d',
-    format: prodFormat,
-  }),
-  new DailyRotateFile({
-    dirname: logsDir,
-    filename: 'combined-%DATE%.log',
-    datePattern: 'YYYY-MM-DD',
-    maxSize: '20m',
-    maxFiles: '14d',
-    format: prodFormat,
-  }),
 ];
+
+if (!isServerless) {
+  const logsDir = path.join(process.cwd(), 'logs');
+
+  transports.push(
+    new DailyRotateFile({
+      dirname: logsDir,
+      filename: 'error-%DATE%.log',
+      datePattern: 'YYYY-MM-DD',
+      level: 'error',
+      maxSize: '20m',
+      maxFiles: '14d',
+      format: prodFormat,
+    }),
+    new DailyRotateFile({
+      dirname: logsDir,
+      filename: 'combined-%DATE%.log',
+      datePattern: 'YYYY-MM-DD',
+      maxSize: '20m',
+      maxFiles: '14d',
+      format: prodFormat,
+    }),
+  );
+}
 
 export const logger = winston.createLogger({
   level: config.isProduction ? 'info' : config.log_level,
