@@ -1,11 +1,13 @@
 import dns from 'node:dns';
-dns.setServers(['8.8.8.8', '1.1.1.1']);
-
 import { Server } from 'http';
 import app from './app';
 import { config } from './app/config';
 import { logger } from './app/lib/logger';
 import { prisma } from './app/lib/prisma';
+
+if (process.env.ENABLE_PUBLIC_DNS_OVERRIDE === 'true') {
+  dns.setServers(['8.8.8.8', '1.1.1.1']);
+}
 
 let server: Server;
 
@@ -16,16 +18,12 @@ async function bootstrap(): Promise<void> {
 
     server = app.listen(config.port, () => {
       const baseUrl = `http://localhost:${config.port}`;
-      logger.info(`Server started successfully`, {
+      logger.info('Server started successfully', {
         environment: config.env,
         serverUrl: baseUrl,
         apiBaseUrl: `${baseUrl}/api/v1`,
         healthCheck: `${baseUrl}/api/v1/health`,
       });
-      logger.info(`Environment  : ${config.env}`);
-      logger.info(`Server URL   : ${baseUrl}`);
-      logger.info(`API Base URL : ${baseUrl}/api/v1`);
-      logger.info(`Health Check : ${baseUrl}/api/v1/health`);
     });
   } catch (error) {
     logger.error('Failed to start server:', error);

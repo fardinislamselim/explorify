@@ -20,12 +20,12 @@ router.patch(
   UserController.updateUserProfile
 );
 
-// Admin routes - additionally requires ADMIN role
-router.get('/', auth('ADMIN'), UserController.getAllUsers);
-router.get('/:id', auth('ADMIN'), UserController.getSingleUser);
+// Staff management routes - ADMIN and MANAGER manage users/staff
+router.get('/', auth('ADMIN', 'MANAGER'), UserController.getAllUsers);
+router.get('/:id', auth('ADMIN', 'MANAGER'), UserController.getSingleUser);
 router.patch(
   '/:id/status',
-  auth('ADMIN'),
+  auth('ADMIN', 'MANAGER'),
   validateRequest(updateUserRoleOrStatusSchema),
   UserController.updateUserRoleOrStatus
 );

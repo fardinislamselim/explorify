@@ -9,7 +9,7 @@ datasource db {
 
 enum UserRole {
   GUEST
-  STAFF
+  RECEPTIONIST
   HOUSEKEEPING
   MANAGER
   ADMIN
@@ -44,31 +44,53 @@ enum PaymentStatus {
   REFUNDED
 }
 
+enum PaymentMethod {
+  CASH
+  CARD
+  BKASH
+  NAGAD
+  ROCKET
+  BANK_TRANSFER
+  SSLCOMMERZ
+  STRIPE
+}
+
+enum InvoiceStatus {
+  DRAFT
+  ISSUED
+  PARTIALLY_PAID
+  PAID
+  CANCELLED
+}
+
 model User {
-  id                  String        @id @default(auto()) @map("_id") @db.ObjectId
-  email               String        @unique
-  passwordHash        String
-  fullName            String?       @db.String
-  phone               String?
-  role                UserRole      @default(GUEST)
-  status              UserStatus    @default(active)
-  isDeleted           Boolean       @default(false)
-  needsPasswordChange Boolean       @default(false)
-  passwordChangedAt   DateTime?
-  verification        Verification?
-  bookings            Booking[]
-  avatar              String?       @db.String
-  gender              String?       @db.String
-  dateOfBirth         String?       @db.String
-  address             String?       @db.String
-  city                String?       @db.String
-  country             String?       @db.String
-  nidOrPassport       String?       @db.String
-  emergencyContactName String?      @db.String
-  emergencyContactPhone String?     @db.String
-  isProfileCompleted  Boolean       @default(false)
-  createdAt           DateTime      @default(now())
-  updatedAt           DateTime      @updatedAt
+  id                    String         @id @default(auto()) @map("_id") @db.ObjectId
+  email                 String         @unique
+  passwordHash          String
+  fullName              String?        @db.String
+  phone                 String?
+  role                  UserRole       @default(GUEST)
+  status                UserStatus     @default(active)
+  isDeleted             Boolean        @default(false)
+  needsPasswordChange   Boolean        @default(false)
+  passwordChangedAt     DateTime?
+  verification          Verification?
+  bookings              Booking[]
+  invoices              Invoice[]
+  reviews               Review[]
+  wishlistItems         WishlistItem[]
+  avatar                String?        @db.String
+  gender                String?        @db.String
+  dateOfBirth           String?        @db.String
+  address               String?        @db.String
+  city                  String?        @db.String
+  country               String?        @db.String
+  nidOrPassport         String?        @db.String
+  emergencyContactName  String?        @db.String
+  emergencyContactPhone String?        @db.String
+  isProfileCompleted    Boolean        @default(false)
+  createdAt             DateTime       @default(now())
+  updatedAt             DateTime       @updatedAt
 
   @@map("users")
 }
@@ -94,6 +116,7 @@ model Property {
   country     String
   address     String
   description String?
+  images      String[]
   isActive    Boolean        @default(true)
   categories  RoomCategory[]
   rooms       Room[]
@@ -111,6 +134,9 @@ model RoomCategory {
   description String?
   basePrice   Float
   maxGuests   Int      @default(2)
+  amenities   String[]
+  highlights  String[]
+  images      String[]
   rooms       Room[]
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
@@ -119,19 +145,31 @@ model RoomCategory {
 }
 
 model Room {
-  id         String       @id @default(auto()) @map("_id") @db.ObjectId
-  propertyId String       @db.ObjectId
-  property   Property     @relation(fields: [propertyId], references: [id], onDelete: Cascade)
-  categoryId String       @db.ObjectId
-  category   RoomCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)
-  roomNumber String
-  floor      Int?
-  status     RoomStatus   @default(AVAILABLE)
-  bookings   Booking[]
-  createdAt  DateTime     @default(now())
-  updatedAt  DateTime     @updatedAt
+  id            String         @id @default(auto()) @map("_id") @db.ObjectId
+  propertyId    String         @db.ObjectId
+  property      Property       @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  categoryId    String         @db.ObjectId
+  category      RoomCategory   @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  slug          String?        @unique
+  title         String?
+  roomNumber    String
+  floor         Int?
+  beds          String?
+  size          String?
+  images        String[]
+  amenities     String[]
+  rating        Float          @default(4.8)
+  reviewsCount  Int            @default(0)
+  isActive      Boolean        @default(true)
+  status        RoomStatus     @default(AVAILABLE)
+  bookings      Booking[]
+  reviews       Review[]
+  wishlistItems WishlistItem[]
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
 
   @@unique([propertyId, roomNumber])
+  @@index([propertyId, status, isActive])
   @@map("rooms")
 }
 
@@ -144,13 +182,105 @@ model Booking {
   room          Room          @relation(fields: [roomId], references: [id], onDelete: Restrict)
   checkInDate   DateTime
   checkOutDate  DateTime
+  nights        Int           @default(1)
   guestsCount   Int           @default(1)
+  adults        Int           @default(1)
+  children      Int           @default(0)
+  pets          Int           @default(0)
+  petFee        Float         @default(0)
+  guestName     String?
+  guestEmail    String?
+  guestPhone    String?
   totalAmount   Float
   status        BookingStatus @default(PENDING)
   paymentStatus PaymentStatus @default(PENDING)
   notes         String?
+  invoice       Invoice?
+  payments      Payment[]
+  reviews       Review[]
   createdAt     DateTime      @default(now())
   updatedAt     DateTime      @updatedAt
 
+  @@index([roomId, checkInDate, checkOutDate, status])
+  @@index([userId, createdAt])
   @@map("bookings")
+}
+
+model WishlistItem {
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  userId    String   @db.ObjectId
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  roomId    String   @db.ObjectId
+  room      Room     @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@unique([userId, roomId])
+  @@index([userId, createdAt])
+  @@map("wishlist_items")
+}
+
+model Payment {
+  id              String        @id @default(auto()) @map("_id") @db.ObjectId
+  transactionId   String        @unique
+  bookingId       String        @db.ObjectId
+  booking         Booking       @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  amount          Float
+  currency        String        @default("BDT")
+  status          PaymentStatus @default(PENDING)
+  paymentMethod   PaymentMethod @default(CASH)
+  gatewayResponse Json?
+  paidAt          DateTime?
+  failureReason   String?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  @@index([bookingId, status])
+  @@map("payments")
+}
+
+model Invoice {
+  id                String        @id @default(auto()) @map("_id") @db.ObjectId
+  invoiceNumber     String        @unique
+  bookingId         String        @unique @db.ObjectId
+  booking           Booking       @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  userId            String        @db.ObjectId
+  user              User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  roomCharge        Float
+  extraCharges      Json?
+  extraChargesTotal Float         @default(0)
+  discount          Float         @default(0)
+  taxAmount         Float         @default(0)
+  grandTotal        Float
+  paidAmount        Float         @default(0)
+  dueAmount         Float
+  status            InvoiceStatus @default(ISSUED)
+  notes             String?
+  issuedAt          DateTime      @default(now())
+  isDeleted         Boolean       @default(false)
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  @@index([userId, status])
+  @@map("invoices")
+}
+
+model Review {
+  id         String    @id @default(auto()) @map("_id") @db.ObjectId
+  bookingId  String    @unique @db.ObjectId
+  booking    Booking   @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  roomId     String    @db.ObjectId
+  room       Room      @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  userId     String    @db.ObjectId
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  rating     Int
+  title      String?
+  comment    String
+  adminReply String?
+  repliedAt  DateTime?
+  isDeleted  Boolean   @default(false)
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  @@index([roomId, isDeleted, createdAt])
+  @@map("reviews")
 }

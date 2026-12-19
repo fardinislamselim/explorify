@@ -1,5 +1,5 @@
 import { Request, Response } from 'express';
-import status from 'http-status';
+import status from '../../utils/httpStatus';
 import { config } from '../../config';
 import { MESSAGES } from '../../constants/messages';
 import { ApiError } from '../../errors/ApiError';

@@ -1,5 +1,5 @@
 import { User, Verification } from '@prisma/client';
-import status from 'http-status';
+import status from '../../utils/httpStatus';
 import { config } from '../../config';
 import { MESSAGES } from '../../constants/messages';
 import { ApiError } from '../../errors/ApiError';
@@ -30,7 +30,7 @@ type UserWithVerification = User & {
 const sanitizeUser = (user: UserWithVerification): ISanitizedUser => ({
   id: user.id,
   email: user.email,
-  fullName: user.fullName,
+  fullName: user.fullName ?? '',
   phone: user.phone,
   role: user.role,
   status: user.status,
@@ -74,8 +74,10 @@ const assertAccountAccessible = (user: UserWithVerification): void => {
 };
 
 const registerUser = async (payload: IRegisterPayload): Promise<ISanitizedUser> => {
+  const normalizedEmail = payload.email.trim().toLowerCase();
+
   const existingUser = await prisma.user.findUnique({
-    where: { email: payload.email },
+    where: { email: normalizedEmail },
   });
 
   if (existingUser && !existingUser.isDeleted) {
@@ -89,7 +91,7 @@ const registerUser = async (payload: IRegisterPayload): Promise<ISanitizedUser> 
   const createdUser = await prisma.user.create({
     data: {
       fullName: payload.fullName,
-      email: payload.email,
+      email: normalizedEmail,
       passwordHash,
       phone: payload.phone,
       verification: {
@@ -109,7 +111,7 @@ const registerUser = async (payload: IRegisterPayload): Promise<ISanitizedUser> 
     to: createdUser.email,
     subject: 'Verify your Explorify account',
     heading: 'Verify your email address',
-    fullName: createdUser.fullName,
+    fullName: createdUser.fullName ?? 'User',
     message:
       'Thank you for creating an Explorify account. Enter the verification code below to activate your account and start booking.',
     otp,
@@ -124,8 +126,10 @@ const registerUser = async (payload: IRegisterPayload): Promise<ISanitizedUser> 
 };
 
 const verifyOtp = async (payload: IVerifyOtpPayload): Promise<IAuthResponse> => {
+  const normalizedEmail = payload.email.trim().toLowerCase();
+
   const user = await prisma.user.findFirst({
-    where: { email: payload.email, isDeleted: false },
+    where: { email: normalizedEmail, isDeleted: false },
     include: { verification: true },
   });
 
@@ -169,8 +173,10 @@ const verifyOtp = async (payload: IVerifyOtpPayload): Promise<IAuthResponse> => 
 };
 
 const resendOtp = async (payload: IResendOtpPayload): Promise<null> => {
+  const normalizedEmail = payload.email.trim().toLowerCase();
+
   const user = await prisma.user.findFirst({
-    where: { email: payload.email, isDeleted: false },
+    where: { email: normalizedEmail, isDeleted: false },
     include: { verification: true },
   });
 
@@ -200,7 +206,7 @@ const resendOtp = async (payload: IResendOtpPayload): Promise<null> => {
     to: user.email,
     subject: 'Your new Explorify verification code',
     heading: 'Verify your email address',
-    fullName: user.fullName,
+    fullName: user.fullName ?? 'User',
     message:
       'Here is your new verification code for Explorify. Enter this code to complete your account verification.',
     otp,
@@ -215,8 +221,10 @@ const resendOtp = async (payload: IResendOtpPayload): Promise<null> => {
 };
 
 const loginUser = async (payload: ILoginPayload): Promise<IAuthResponse> => {
+  const normalizedEmail = payload.email.trim().toLowerCase();
+
   const user = await prisma.user.findFirst({
-    where: { email: payload.email, isDeleted: false },
+    where: { email: normalizedEmail, isDeleted: false },
     include: { verification: true },
   });
 
@@ -224,13 +232,11 @@ const loginUser = async (payload: ILoginPayload): Promise<IAuthResponse> => {
     throw new ApiError(status.UNAUTHORIZED, MESSAGES.AUTH.INVALID_CREDENTIALS);
   }
 
-  // Verify password
   const isPasswordValid = await comparePassword(payload.password, user.passwordHash);
   if (!isPasswordValid) {
     throw new ApiError(status.UNAUTHORIZED, MESSAGES.AUTH.INVALID_CREDENTIALS);
   }
 
-  // Verify OTP (second factor)
   if (!user.verification?.otp || user.verification.otp !== payload.otp) {
     throw new ApiError(status.UNAUTHORIZED, MESSAGES.AUTH.OTP_INVALID);
   }
@@ -250,34 +256,38 @@ const loginUser = async (payload: ILoginPayload): Promise<IAuthResponse> => {
   };
 };
 
-// NEW: Step 1 - Login with email+password, send OTP, no tokens yet
-const login = async (payload: ILoginPayload): Promise<{ email: string; otpRequired: true; message: string }> => {
-  // Check if user exists
+// Step 1 - Login with email+password, send OTP without clearing existing verified status
+const login = async (
+  payload: ILoginPayload,
+): Promise<{ email: string; otpRequired: true; message: string }> => {
+  const normalizedEmail = payload.email.trim().toLowerCase();
+
   const user = await prisma.user.findFirst({
-    where: { email: payload.email, isDeleted: false },
+    where: { email: normalizedEmail, isDeleted: false },
+    include: { verification: true },
   });
 
   if (!user) {
     throw new ApiError(status.NOT_FOUND, MESSAGES.AUTH.USER_NOT_FOUND);
   }
 
-  // Verify password
+  if (user.status === 'blocked') {
+    throw new ApiError(status.UNAUTHORIZED, MESSAGES.AUTH.ACCOUNT_BLOCKED);
+  }
+
   const isPasswordValid = await comparePassword(payload.password, user.passwordHash);
   if (!isPasswordValid) {
     throw new ApiError(status.UNAUTHORIZED, MESSAGES.AUTH.INVALID_CREDENTIALS);
   }
 
-  // Generate OTP
   const otp = generateOtp();
   const expiresAt = new Date(Date.now() + OTP_EXPIRY_MINUTES * 60 * 1000);
 
-  // Update verification record
   await prisma.verification.upsert({
     where: { userId: user.id },
     update: {
       otp,
       expiresAt,
-      status: false,
     },
     create: {
       userId: user.id,
@@ -287,14 +297,12 @@ const login = async (payload: ILoginPayload): Promise<{ email: string; otpRequir
     },
   });
 
-  // Send OTP email
   await sendOtpEmail({
     to: user.email,
     subject: 'Explorify Login OTP',
     heading: 'Login Verification Code',
-    fullName: user.fullName,
-    message:
-      'Your login verification code is: ' + otp + '. This code will expire in 10 minutes.',
+    fullName: user.fullName ?? 'User',
+    message: `Your login verification code is: ${otp}. This code will expire in ${OTP_EXPIRY_MINUTES} minutes.`,
     otp,
     expiryMinutes: OTP_EXPIRY_MINUTES,
   });
@@ -306,10 +314,12 @@ const login = async (payload: ILoginPayload): Promise<{ email: string; otpRequir
   return { email: user.email, otpRequired: true, message: 'OTP sent to your email' };
 };
 
-// NEW: Step 2 - Verify OTP and issue tokens
+// Step 2 - Verify OTP and issue tokens
 const verifyLoginOtp = async (payload: IVerifyLoginOtpPayload): Promise<IAuthResponse> => {
+  const normalizedEmail = payload.email.trim().toLowerCase();
+
   const user = await prisma.user.findFirst({
-    where: { email: payload.email, isDeleted: false },
+    where: { email: normalizedEmail, isDeleted: false },
     include: { verification: true },
   });
 
@@ -317,17 +327,22 @@ const verifyLoginOtp = async (payload: IVerifyLoginOtpPayload): Promise<IAuthRes
     throw new ApiError(status.NOT_FOUND, MESSAGES.AUTH.USER_NOT_FOUND);
   }
 
-  // Verify OTP
+  if (user.isDeleted) {
+    throw new ApiError(status.UNAUTHORIZED, MESSAGES.AUTH.ACCOUNT_DELETED);
+  }
+
+  if (user.status === 'blocked') {
+    throw new ApiError(status.UNAUTHORIZED, MESSAGES.AUTH.ACCOUNT_BLOCKED);
+  }
+
   if (!user.verification?.otp || user.verification.otp !== payload.otp) {
     throw new ApiError(status.UNAUTHORIZED, MESSAGES.AUTH.OTP_INVALID);
   }
 
-  // Verify OTP hasn't expired
   if (!user.verification.expiresAt || user.verification.expiresAt < new Date()) {
     throw new ApiError(status.UNAUTHORIZED, MESSAGES.AUTH.OTP_EXPIRED);
   }
 
-  // Clear OTP fields and mark account as verified
   const updatedUser = await prisma.user.update({
     where: { id: user.id },
     data: {
@@ -342,10 +357,8 @@ const verifyLoginOtp = async (payload: IVerifyLoginOtpPayload): Promise<IAuthRes
     include: { verification: true },
   });
 
-  // Verify account accessible (use updatedUser to get fresh verification status)
   assertAccountAccessible(updatedUser);
 
-  // Issue tokens
   const { accessToken, refreshToken } = issueTokens(updatedUser);
 
   return {
@@ -390,8 +403,10 @@ const refreshAccessToken = async (
 };
 
 const forgotPassword = async (payload: IForgotPasswordPayload): Promise<null> => {
+  const normalizedEmail = payload.email.trim().toLowerCase();
+
   const user = await prisma.user.findFirst({
-    where: { email: payload.email, isDeleted: false },
+    where: { email: normalizedEmail, isDeleted: false },
   });
 
   if (!user) {
@@ -412,7 +427,7 @@ const forgotPassword = async (payload: IForgotPasswordPayload): Promise<null> =>
       userId: user.id,
       otp,
       expiresAt,
-      status: true,
+      status: false,
     },
   });
 
@@ -420,7 +435,7 @@ const forgotPassword = async (payload: IForgotPasswordPayload): Promise<null> =>
     to: user.email,
     subject: 'Reset your Explorify password',
     heading: 'Reset your password',
-    fullName: user.fullName,
+    fullName: user.fullName ?? 'User',
     message:
       'We received a request to reset your Explorify account password. Use the verification code below to proceed.',
     otp,
@@ -435,8 +450,10 @@ const forgotPassword = async (payload: IForgotPasswordPayload): Promise<null> =>
 };
 
 const verifyResetOtp = async (payload: IVerifyOtpPayload): Promise<null> => {
+  const normalizedEmail = payload.email.trim().toLowerCase();
+
   const user = await prisma.user.findFirst({
-    where: { email: payload.email, isDeleted: false },
+    where: { email: normalizedEmail, isDeleted: false },
     include: { verification: true },
   });
 
@@ -456,8 +473,10 @@ const verifyResetOtp = async (payload: IVerifyOtpPayload): Promise<null> => {
 };
 
 const resetPassword = async (payload: IResetPasswordPayload): Promise<null> => {
+  const normalizedEmail = payload.email.trim().toLowerCase();
+
   const user = await prisma.user.findFirst({
-    where: { email: payload.email, isDeleted: false },
+    where: { email: normalizedEmail, isDeleted: false },
     include: { verification: true },
   });
 

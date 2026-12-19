@@ -1,92 +1,159 @@
-import { prisma } from '../../lib/prisma';
+import { Prisma, UserRole, UserStatus } from '@prisma/client';
+import status from '../../utils/httpStatus';
+import { z } from 'zod';
 import { MESSAGES } from '../../constants/messages';
 import { ApiError } from '../../errors/ApiError';
-import { updateMyProfileSchema, profileCompletionSchema, updateUserRoleOrStatusSchema } from './users.validation';
-import { z } from 'zod';
+import { prisma } from '../../lib/prisma';
+import {
+  profileCompletionSchema,
+  updateMyProfileSchema,
+  updateUserRoleOrStatusSchema,
+} from './users.validation';
+
+const safeUserSelect = {
+  id: true,
+  email: true,
+  fullName: true,
+  phone: true,
+  role: true,
+  status: true,
+  isDeleted: true,
+  needsPasswordChange: true,
+  passwordChangedAt: true,
+  avatar: true,
+  gender: true,
+  dateOfBirth: true,
+  address: true,
+  city: true,
+  country: true,
+  nidOrPassport: true,
+  emergencyContactName: true,
+  emergencyContactPhone: true,
+  isProfileCompleted: true,
+  createdAt: true,
+  updatedAt: true,
+  verification: {
+    select: {
+      status: true,
+    },
+  },
+} satisfies Prisma.UserSelect;
+
+export const isProfileCompleted = (payload: {
+  fullName?: string | null;
+  phone?: string | null;
+  address?: string | null;
+  nidOrPassport?: string | null;
+}): boolean => {
+  const coreFields = [payload.fullName, payload.phone, payload.address, payload.nidOrPassport];
+  return coreFields.every((field) => typeof field === 'string' && field.trim().length > 0);
+};
 
 const getMyProfile = async (userId: string) => {
   const user = await prisma.user.findFirst({
     where: { id: userId, isDeleted: false },
-    include: {
-      verification: true,
-    },
+    select: safeUserSelect,
   });
 
   if (!user) {
-    throw new ApiError(404, MESSAGES.AUTH.USER_NOT_FOUND);
+    throw new ApiError(status.NOT_FOUND, MESSAGES.AUTH.USER_NOT_FOUND);
   }
 
   return user;
 };
 
-const updateMyProfile = async (userId: string, payload: z.infer<typeof updateMyProfileSchema>['body']) => {
-  const user = await prisma.user.findFirst({
+const updateMyProfile = async (
+  userId: string,
+  payload: z.infer<typeof updateMyProfileSchema>['body'],
+) => {
+  const existing = await prisma.user.findFirst({
     where: { id: userId, isDeleted: false },
+    select: { id: true },
   });
 
-  if (!user) {
-    throw new ApiError(404, MESSAGES.AUTH.USER_NOT_FOUND);
+  if (!existing) {
+    throw new ApiError(status.NOT_FOUND, MESSAGES.AUTH.USER_NOT_FOUND);
   }
 
-  const updatedUser = await prisma.user.update({
+  return prisma.user.update({
     where: { id: userId },
     data: payload,
+    select: safeUserSelect,
   });
-
-  return updatedUser;
 };
 
-export const isProfileCompleted = (payload: {
-  fullName?: string;
-  phone?: string;
-  address?: string;
-  nidOrPassport?: string;
-}): boolean => {
-  const coreFields = [payload.fullName, payload.phone, payload.address, payload.nidOrPassport];
-  return coreFields.every((field) => field && field.trim().length > 0);
-};
-
-const updateUserProfile = async (userId: string, avatarUrl: string | undefined, payload: z.infer<typeof profileCompletionSchema>['body']) => {
-  const updatedUser = await prisma.user.update({
-    where: { id: userId },
-    data: {
-      ...payload,
-      avatar: avatarUrl,
-      isProfileCompleted: isProfileCompleted(payload),
+const updateUserProfile = async (
+  userId: string,
+  avatarUrl: string | undefined,
+  payload: z.infer<typeof profileCompletionSchema>['body'],
+) => {
+  const existing = await prisma.user.findFirst({
+    where: { id: userId, isDeleted: false },
+    select: {
+      id: true,
+      fullName: true,
+      phone: true,
+      address: true,
+      nidOrPassport: true,
+      avatar: true,
     },
   });
 
-  const { passwordHash: _password, ...userWithoutSensitive } = updatedUser;
+  if (!existing) {
+    throw new ApiError(status.NOT_FOUND, MESSAGES.AUTH.USER_NOT_FOUND);
+  }
 
-  return userWithoutSensitive;
+  const mergedForCompletion = {
+    fullName: payload.fullName ?? existing.fullName,
+    phone: payload.phone ?? existing.phone,
+    address: payload.address ?? existing.address,
+    nidOrPassport: payload.nidOrPassport ?? existing.nidOrPassport,
+  };
+
+  return prisma.user.update({
+    where: { id: userId },
+    data: {
+      ...payload,
+      ...(avatarUrl !== undefined ? { avatar: avatarUrl } : {}),
+      isProfileCompleted: isProfileCompleted(mergedForCompletion),
+    },
+    select: safeUserSelect,
+  });
 };
 
-// Keep existing functions for backward compatibility
 const getAllUsers = async (
   page: number = 1,
   limit: number = 10,
   role?: string,
-  status?: string
+  userStatus?: string,
 ) => {
-  const skip = (page - 1) * limit;
+  const safePage = Math.max(1, Number(page) || 1);
+  const safeLimit = Math.min(100, Math.max(1, Number(limit) || 10));
+  const skip = (safePage - 1) * safeLimit;
 
-  const whereConditions: any = {
+  const whereConditions: Prisma.UserWhereInput = {
     isDeleted: false,
   };
 
   if (role) {
-    whereConditions.role = role;
+    const normalizedRole = role.trim().toUpperCase();
+    if (Object.values(UserRole).includes(normalizedRole as UserRole)) {
+      whereConditions.role = normalizedRole as UserRole;
+    }
   }
 
-  if (status) {
-    whereConditions.status = status;
+  if (userStatus) {
+    const normalizedStatus = userStatus.trim().toLowerCase();
+    if (Object.values(UserStatus).includes(normalizedStatus as UserStatus)) {
+      whereConditions.status = normalizedStatus as UserStatus;
+    }
   }
 
   const [users, total] = await Promise.all([
     prisma.user.findMany({
       where: whereConditions,
       skip,
-      take: limit,
+      take: safeLimit,
       select: {
         id: true,
         email: true,
@@ -94,24 +161,25 @@ const getAllUsers = async (
         phone: true,
         role: true,
         status: true,
+        avatar: true,
+        isProfileCompleted: true,
         isDeleted: true,
         createdAt: true,
       },
-      orderBy: {
-        createdAt: 'desc',
-      },
+      orderBy: { createdAt: 'desc' },
     }),
     prisma.user.count({ where: whereConditions }),
   ]);
 
-  const meta = {
-    page,
-    limit,
-    total,
-    totalPage: Math.ceil(total / limit),
-  };
-
-  return { users, meta } as const;
+  return {
+    users,
+    meta: {
+      page: safePage,
+      limit: safeLimit,
+      total,
+      totalPage: Math.ceil(total / safeLimit),
+    },
+  } as const;
 };
 
 const getSingleUser = async (id: string) => {
@@ -119,32 +187,36 @@ const getSingleUser = async (id: string) => {
 
   const user = await prisma.user.findFirst({
     where: { id: userId, isDeleted: false },
+    select: safeUserSelect,
   });
 
   if (!user) {
-    throw new ApiError(404, MESSAGES.AUTH.USER_NOT_FOUND);
+    throw new ApiError(status.NOT_FOUND, MESSAGES.AUTH.USER_NOT_FOUND);
   }
 
   return user;
 };
 
-const updateUserRoleOrStatus = async (id: string, payload: z.infer<typeof updateUserRoleOrStatusSchema>['body']) => {
+const updateUserRoleOrStatus = async (
+  id: string,
+  payload: z.infer<typeof updateUserRoleOrStatusSchema>['body'],
+) => {
   const userId = Array.isArray(id) ? id[0] : id;
 
-  const user = await prisma.user.findFirst({
+  const existing = await prisma.user.findFirst({
     where: { id: userId, isDeleted: false },
+    select: { id: true },
   });
 
-  if (!user) {
-    throw new ApiError(404, MESSAGES.AUTH.USER_NOT_FOUND);
+  if (!existing) {
+    throw new ApiError(status.NOT_FOUND, MESSAGES.AUTH.USER_NOT_FOUND);
   }
 
-  const updatedUser = await prisma.user.update({
+  return prisma.user.update({
     where: { id: userId },
     data: payload,
+    select: safeUserSelect,
   });
-
-  return updatedUser;
 };
 
 export const UserService = {

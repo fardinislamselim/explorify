@@ -20,7 +20,7 @@ export const updateMyProfileSchema = z.object({
 
 export const updateUserRoleOrStatusSchema = z.object({
   body: z.object({
-    role: z.enum([UserRole.GUEST, UserRole.STAFF, UserRole.HOUSEKEEPING, UserRole.MANAGER, UserRole.ADMIN]).optional(),
+    role: z.enum([UserRole.GUEST, UserRole.RECEPTIONIST, UserRole.HOUSEKEEPING, UserRole.MANAGER, UserRole.ADMIN]).optional(),
     status: z.enum([UserStatus.active, UserStatus.blocked]).optional(),
   }),
 });

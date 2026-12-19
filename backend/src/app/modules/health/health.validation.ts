@@ -1,5 +1,5 @@
 import { z } from 'zod';
 
 export const healthCheckSchema = z.object({
-  query: z.object({}).optional(),
+  query: z.object({}).passthrough().optional(),
 });

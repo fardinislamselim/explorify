@@ -1,5 +1,5 @@
 import { Request, Response } from 'express';
-import status from 'http-status';
+import status from '../../utils/httpStatus';
 import { MESSAGES } from '../../constants/messages';
 import { catchAsync } from '../../utils/catchAsync';
 import { sendResponse } from '../../utils/sendResponse';

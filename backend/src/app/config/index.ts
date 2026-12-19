@@ -20,6 +20,7 @@ const envSchema = z.object({
   SMTP_USER: z.string().default(''),
   SMTP_PASS: z.string().default(''),
   SMTP_FROM: z.string().default('Explorify <noreply@explorify.com>'),
+  
 });
 
 const parsedEnv = envSchema.safeParse(process.env);

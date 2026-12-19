@@ -1,5 +1,5 @@
 import { NextFunction, Request, Response } from 'express';
-import status from 'http-status';
+import status from '../utils/httpStatus';
 import jwt from 'jsonwebtoken';
 import { IAuthUser } from '../../types/express';
 import { config } from '../config';
@@ -8,9 +8,29 @@ import { ApiError } from '../errors/ApiError';
 import { prisma } from '../lib/prisma';
 import { catchAsync } from '../utils/catchAsync';
 
+const normalizeRole = (role?: string): string => {
+  const upper = (role || '').trim().toUpperCase();
+  if (upper === 'ROOM-KEEPER' || upper === 'ROOM_KEEPER') return 'HOUSEKEEPING';
+  return upper;
+};
+
+const extractToken = (req: Request): string | undefined => {
+  const authHeader = req?.headers?.authorization;
+  if (authHeader?.startsWith('Bearer ')) {
+    return authHeader.slice(7).trim();
+  }
+
+  const cookieToken = req?.cookies?.accessToken;
+  if (typeof cookieToken === 'string' && cookieToken.trim()) {
+    return cookieToken.trim();
+  }
+
+  return undefined;
+};
+
 const auth = (...userRoles: string[]) => {
   return catchAsync(async (req: Request, _res: Response, next: NextFunction) => {
-    const token = req?.headers?.authorization?.split(' ')[1];
+    const token = extractToken(req);
 
     if (!token) {
       throw new ApiError(status.UNAUTHORIZED, MESSAGES.AUTH.UNAUTHORIZED);
@@ -18,16 +38,16 @@ const auth = (...userRoles: string[]) => {
 
     let decoded: IAuthUser;
     try {
-      decoded = jwt.verify(token, config.jwt_access_secret) as IAuthUser;
+      decoded = jwt.verify(token, config.jwt_access_secret, {
+        algorithms: ['HS256'],
+      }) as IAuthUser;
     } catch {
       throw new ApiError(status.UNAUTHORIZED, MESSAGES.AUTH.TOKEN_INVALID);
     }
 
-    const { role, userId } = decoded;
-
-    const isUserExist = await prisma.user.findFirst({
+    const user = await prisma.user.findFirst({
       where: {
-        id: userId,
+        id: decoded.userId,
         isDeleted: false,
       },
       include: {
@@ -35,27 +55,31 @@ const auth = (...userRoles: string[]) => {
       },
     });
 
-    if (!isUserExist) {
+    if (!user) {
       throw new ApiError(status.NOT_FOUND, MESSAGES.AUTH.USER_NOT_FOUND);
     }
 
-    if (userRoles.length && !userRoles.includes(role)) {
-      throw new ApiError(status.FORBIDDEN, MESSAGES.AUTH.ACCESS_DENIED);
-    }
-
-    if (isUserExist.status === 'blocked') {
+    if (user.status === 'blocked') {
       throw new ApiError(status.UNAUTHORIZED, MESSAGES.AUTH.ACCOUNT_BLOCKED);
     }
 
-    if (isUserExist.isDeleted) {
-      throw new ApiError(status.UNAUTHORIZED, MESSAGES.AUTH.ACCOUNT_DELETED);
-    }
-
-    if (!isUserExist.verification?.status) {
+    if (!user.verification?.status) {
       throw new ApiError(status.UNAUTHORIZED, MESSAGES.AUTH.ACCOUNT_NOT_VERIFIED);
     }
 
-    req.user = decoded;
+    const allowedRoles = userRoles.map(normalizeRole);
+    const effectiveRole = normalizeRole(user.role);
+
+    if (allowedRoles.length && !allowedRoles.includes(effectiveRole)) {
+      throw new ApiError(status.FORBIDDEN, MESSAGES.AUTH.ACCESS_DENIED);
+    }
+
+    req.user = {
+      ...decoded,
+      userId: user.id,
+      email: user.email,
+      role: user.role,
+    };
     next();
   });
 };

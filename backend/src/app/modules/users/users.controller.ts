@@ -1,31 +1,23 @@
 import { Request, Response } from 'express';
+import status from '../../utils/httpStatus';
+import { MESSAGES } from '../../constants/messages';
+import { ApiError } from '../../errors/ApiError';
 import { catchAsync } from '../../utils/catchAsync';
 import { sendResponse } from '../../utils/sendResponse';
-import { UserService } from './users.service';
 import { uploadToCloudinary } from '../../utils/cloudinary';
-import { profileCompletionSchema } from './users.validation';
+import { isProfileCompleted, UserService } from './users.service';
 import { updateMyProfileSchema, updateUserRoleOrStatusSchema } from './users.validation';
-import { isProfileCompleted } from './users.service';
-import { ApiError } from '../../errors/ApiError';
-import { MESSAGES } from '../../constants/messages';
-import { z } from 'zod';
-
-const HTTP_OK = 200;
-const HTTP_BAD_REQUEST = 400;
-const HTTP_NOT_FOUND = 404;
 
 const getMyProfile = catchAsync(async (req: Request, res: Response) => {
   const userId = req.user?.userId;
-
   if (!userId) {
-    throw new ApiError(HTTP_NOT_FOUND, MESSAGES.AUTH.UNAUTHORIZED);
+    throw new ApiError(status.UNAUTHORIZED, MESSAGES.AUTH.UNAUTHORIZED);
   }
 
   const user = await UserService.getMyProfile(userId);
-
   sendResponse(res, {
     success: true,
-    statusCode: HTTP_OK,
+    statusCode: status.OK,
     message: MESSAGES.COMMON.FETCHED,
     data: user,
   });
@@ -33,22 +25,19 @@ const getMyProfile = catchAsync(async (req: Request, res: Response) => {
 
 const updateMyProfile = catchAsync(async (req: Request, res: Response) => {
   const userId = req.user?.userId;
-
   if (!userId) {
-    throw new ApiError(HTTP_NOT_FOUND, MESSAGES.AUTH.UNAUTHORIZED);
+    throw new ApiError(status.UNAUTHORIZED, MESSAGES.AUTH.UNAUTHORIZED);
   }
 
-  const parseResult = updateMyProfileSchema.safeParse(req.body);
-
+  const parseResult = updateMyProfileSchema.safeParse({ body: req.body });
   if (!parseResult.success) {
-    throw new ApiError(HTTP_BAD_REQUEST, MESSAGES.VALIDATION.VALIDATION_ERROR);
+    throw new ApiError(status.BAD_REQUEST, MESSAGES.VALIDATION.VALIDATION_ERROR);
   }
 
   const user = await UserService.updateMyProfile(userId, parseResult.data.body);
-
   sendResponse(res, {
     success: true,
-    statusCode: HTTP_OK,
+    statusCode: status.OK,
     message: MESSAGES.COMMON.UPDATED,
     data: user,
   });
@@ -57,14 +46,13 @@ const updateMyProfile = catchAsync(async (req: Request, res: Response) => {
 const getAllUsers = catchAsync(async (req: Request, res: Response) => {
   const page = Number(req.query.page) || 1;
   const limit = Number(req.query.limit) || 10;
-  const role = req.query.role as string;
-  const status = req.query.status as string;
+  const role = req.query.role as string | undefined;
+  const userStatus = req.query.status as string | undefined;
 
-  const { users, meta } = await UserService.getAllUsers(page, limit, role, status);
-
+  const { users, meta } = await UserService.getAllUsers(page, limit, role, userStatus);
   sendResponse(res, {
     success: true,
-    statusCode: HTTP_OK,
+    statusCode: status.OK,
     message: MESSAGES.COMMON.FETCHED,
     data: users,
     meta,
@@ -72,38 +60,29 @@ const getAllUsers = catchAsync(async (req: Request, res: Response) => {
 });
 
 const getSingleUser = catchAsync(async (req: Request, res: Response) => {
-  const { id } = req.params;
-
-  // Ensure id is treated as string
-  const userId = Array.isArray(id) ? id[0] : id;
-
+  const userId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
   const user = await UserService.getSingleUser(userId);
 
   sendResponse(res, {
     success: true,
-    statusCode: HTTP_OK,
+    statusCode: status.OK,
     message: MESSAGES.COMMON.FETCHED,
     data: user,
   });
 });
 
 const updateUserRoleOrStatus = catchAsync(async (req: Request, res: Response) => {
-  const { id } = req.params;
+  const userId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
 
-  // Ensure id is treated as string
-  const userId = Array.isArray(id) ? id[0] : id;
-
-  const parseResult = updateUserRoleOrStatusSchema.safeParse(req.body);
-
+  const parseResult = updateUserRoleOrStatusSchema.safeParse({ body: req.body });
   if (!parseResult.success) {
-    throw new ApiError(HTTP_BAD_REQUEST, MESSAGES.VALIDATION.VALIDATION_ERROR);
+    throw new ApiError(status.BAD_REQUEST, MESSAGES.VALIDATION.VALIDATION_ERROR);
   }
 
   const user = await UserService.updateUserRoleOrStatus(userId, parseResult.data.body);
-
   sendResponse(res, {
     success: true,
-    statusCode: HTTP_OK,
+    statusCode: status.OK,
     message: MESSAGES.COMMON.UPDATED,
     data: user,
   });
@@ -111,28 +90,25 @@ const updateUserRoleOrStatus = catchAsync(async (req: Request, res: Response) =>
 
 const updateUserProfile = catchAsync(async (req: Request, res: Response) => {
   const userId = req.user?.userId;
-
   if (!userId) {
-    throw new ApiError(HTTP_NOT_FOUND, MESSAGES.AUTH.UNAUTHORIZED);
+    throw new ApiError(status.UNAUTHORIZED, MESSAGES.AUTH.UNAUTHORIZED);
   }
 
   let avatarUrl: string | undefined;
   if (req.file) {
-    avatarUrl = await uploadToCloudinary((req.file as any).buffer, 'hostel_management/avatars');
+    avatarUrl = await uploadToCloudinary(req.file.buffer, 'explorify/avatars');
   }
 
-  // Build payload from body (validateRequest already parsed req.body)
-  const payload: z.infer<typeof profileCompletionSchema>['body'] = {
+  const payload = {
     ...req.body,
     avatar: avatarUrl,
-    isProfileCompleted: isProfileCompleted(req.body as any),
+    isProfileCompleted: isProfileCompleted(req.body),
   };
 
   const user = await UserService.updateUserProfile(userId, avatarUrl, payload);
-
   sendResponse(res, {
     success: true,
-    statusCode: HTTP_OK,
+    statusCode: status.OK,
     message: MESSAGES.COMMON.UPDATED,
     data: user,
   });

@@ -1,25 +1,43 @@
-import { Prisma } from '@prisma/client';
+import { Prisma, RoomStatus} from '@prisma/client';
 
-// Type for creating a room (payload)
+// Type for creating a room (payload) - aligned with prisma schema
 export interface ICreateRoomPayload {
   roomNumber: string;
-  propertyId: number;
-  categoryId?: number;
-  capacity?: number;
-  pricePerNight?: number;
+  propertyId: string;
+  categoryId: string;
+  slug?: string;
+  title?: string;
+  floor?: number;
+  beds?: string;
+  size?: string;
+  images?: string[];
   amenities?: string[];
-  status?: string;
+  isActive?: boolean;
+  status?: RoomStatus;
 }
 
 // Type for updating a room
 export interface IUpdateRoomPayload {
   roomNumber?: string;
-  categoryId?: number;
-  capacity?: number;
-  pricePerNight?: number;
-  amenities?: string[];
-  status?: string;
+  categoryId?: string;
+  slug?: string;
+  title?: string;
+  floor?: number;
+  beds?: string;
+  size?: string;
   images?: string[];
+  amenities?: string[];
+  isActive?: boolean;
+  status?: RoomStatus;
+}
+
+// Room status enum aligned with schema
+export enum RoomStatusEnum {
+  AVAILABLE = 'AVAILABLE',
+  OCCUPIED = 'OCCUPIED',
+  RESERVED = 'RESERVED',
+  CLEANING = 'CLEANING',
+  MAINTENANCE = 'MAINTENANCE',
 }
 
 // Prisma RoomWhereInput type for getAllRooms filtering
@@ -27,10 +45,5 @@ export type RoomWhereInput = Prisma.RoomWhereInput & {
   status?: string | null;
 };
 
-// Room status enum (based on common usage in the codebase)
-export enum RoomStatus {
-  ACTIVE = 'active',
-  INACTIVE = 'inactive',
-  MAINTENANCE = 'maintenance',
-  OUT_OF_SERVICE = 'out_of_service',
-}
+// HOUSEKEEPING can only transition to CLEANING or MAINTENANCE
+export const HOUSEKEEPING_ALLOWED_STATUSES = [RoomStatusEnum.CLEANING, RoomStatusEnum.MAINTENANCE];

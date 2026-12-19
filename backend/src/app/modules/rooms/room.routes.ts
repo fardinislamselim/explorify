@@ -7,31 +7,29 @@ import { RoomController } from './room.controller';
 
 const router = Router();
 
-// Protected routes - auth middleware verifies JWT and user exists
 // Public routes for listing and getting single room
 router.get('/', RoomController.getAllRooms);
 router.get('/:id', RoomController.getSingleRoom);
 
-// Admin routes - additionally requires ADMIN role
-// Create room - requires authentication, multipart/form-data with images
+// Create room - ADMIN/MANAGER only
 router.post(
   '/',
-  auth(),
-  upload.array('images', 10), // Allow up to 10 images
+  auth('ADMIN', 'MANAGER'),
+  upload.array('images', 10),
   validateRequest(createRoomSchema),
   RoomController.createRoom
 );
 
-// Update room - requires authentication, multipart/form-data
+// Update room - ADMIN/MANAGER can update all fields; HOUSEKEEPING can only update status
 router.patch(
   '/:id',
-  auth(),
-  upload.array('images', 10), // Allow up to 10 images
+  auth('ADMIN', 'MANAGER', 'HOUSEKEEPING'),
+  upload.array('images', 10),
   validateRequest(updateRoomSchema),
   RoomController.updateRoom
 );
 
-// Delete room - requires ADMIN role
+// Delete room - ADMIN only
 router.delete(
   '/:id',
   auth('ADMIN'),

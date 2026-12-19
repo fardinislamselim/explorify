@@ -1,98 +1,100 @@
+import { BookingStatus, Prisma, RoomStatus } from '@prisma/client';
+import status from '../../utils/httpStatus';
 import { prisma } from '../../lib/prisma';
 import { ApiError } from '../../errors/ApiError';
 import { uploadToCloudinary } from '../../utils/cloudinary';
+import { ICreateRoomPayload, IUpdateRoomPayload } from './room.interface';
 
-const createRoom = async (
-  payload: any,
-  files?: Express.Multer.File[]
-) => {
+const OBJECT_ID_REGEX = /^[0-9a-fA-F]{24}$/;
+
+const uploadFiles = async (files?: Express.Multer.File[]): Promise<string[]> => {
+  if (!files || files.length === 0) return [];
+  const uploaded: string[] = [];
+  for (const file of files) {
+    const url = await uploadToCloudinary(file.buffer, 'explorify/rooms');
+    uploaded.push(url);
+  }
+  return uploaded;
+};
+
+const createRoom = async (payload: ICreateRoomPayload, files?: Express.Multer.File[]) => {
   const existingRoom = await prisma.room.findFirst({
     where: {
       roomNumber: payload.roomNumber,
       propertyId: payload.propertyId,
-      isDeleted: false,
     },
   });
 
   if (existingRoom) {
-    throw new ApiError(409, 'Room number already exists in this property');
+    throw new ApiError(status.CONFLICT, 'Room number already exists in this property');
   }
 
-  const imageUrls: string[] = [];
-  if (files && Array.isArray(files) && files.length > 0) {
-    for (const file of files) {
-      const url = await uploadToCloudinary(file.buffer, 'explorify/rooms');
-      imageUrls.push(url);
-    }
-  }
+  const uploadedUrls = await uploadFiles(files);
+  const images =
+    uploadedUrls.length > 0
+      ? Array.from(new Set([...(payload.images ?? []), ...uploadedUrls]))
+      : (payload.images ?? []);
 
-  const room = await prisma.room.create({
+  return prisma.room.create({
     data: {
-      ...payload,
+      roomNumber: payload.roomNumber,
+      propertyId: payload.propertyId,
+      categoryId: payload.categoryId,
+      slug: payload.slug,
+      title: payload.title,
+      floor: payload.floor !== undefined ? Number(payload.floor) : undefined,
+      beds: payload.beds,
+      size: payload.size,
       amenities: payload.amenities ?? [],
-      images: imageUrls,
+      images,
+      isActive: payload.isActive ?? true,
+      status: payload.status ?? RoomStatus.AVAILABLE,
+    },
+    include: {
+      category: true,
+      property: true,
     },
   });
-
-  return room;
 };
 
 const getAllRooms = async (query: Record<string, unknown>) => {
-  const page = Number(query.page) || 1;
-  const limit = Number(query.limit) || 10;
-  const status = query.status as string | undefined;
-  const propertyId = query.propertyId ? Number(query.propertyId) : undefined;
+  const page = Math.max(1, Number(query.page) || 1);
+  const limit = Math.min(100, Math.max(1, Number(query.limit) || 10));
+  const skip = (page - 1) * limit;
+
+  const roomStatus = query.status as RoomStatus | undefined;
+  const propertyId = query.propertyId as string | undefined;
   const categoryId = query.categoryId as string | undefined;
-  const capacity = query.capacity ? Number(query.capacity) : undefined;
-  const minPrice = query.minPrice ? Number(query.minPrice) : undefined;
-  const maxPrice = query.maxPrice ? Number(query.maxPrice) : undefined;
+  const isActive = query.isActive !== undefined ? String(query.isActive) === 'true' : undefined;
   const searchTerm = query.searchTerm as string | undefined;
 
-  const whereConditions: any = {
-    isDeleted: false,
-  };
+  const whereConditions: Prisma.RoomWhereInput = {};
 
-  if (status) {
-    whereConditions.status = status;
-  }
+  if (roomStatus) whereConditions.status = roomStatus;
+  if (propertyId) whereConditions.propertyId = propertyId;
+  if (categoryId) whereConditions.categoryId = categoryId;
+  if (isActive !== undefined) whereConditions.isActive = isActive;
 
-  if (propertyId) {
-    whereConditions.propertyId = propertyId;
-  }
-
-  if (categoryId) {
-    whereConditions.categoryId = categoryId;
-  }
-
-  if (capacity !== undefined && !Number.isNaN(capacity)) {
-    whereConditions.capacity = { gte: capacity };
-  }
-
-  if (minPrice !== undefined || maxPrice !== undefined) {
-    whereConditions.pricePerNight = {
-      ...(minPrice !== undefined && !Number.isNaN(minPrice) ? { gte: minPrice } : {}),
-      ...(maxPrice !== undefined && !Number.isNaN(maxPrice) ? { lte: maxPrice } : {}),
-    };
-  }
-
-  if (searchTerm) {
+  if (searchTerm?.trim()) {
     whereConditions.OR = [
-      { roomNumber: { contains: searchTerm, mode: 'insensitive' } },
+      { roomNumber: { contains: searchTerm.trim(), mode: 'insensitive' } },
+      { title: { contains: searchTerm.trim(), mode: 'insensitive' } },
+      { slug: { contains: searchTerm.trim(), mode: 'insensitive' } },
     ];
   }
 
   const [rooms, total] = await Promise.all([
     prisma.room.findMany({
       where: whereConditions,
-      skip: (page - 1) * limit,
+      skip,
       take: limit,
-      orderBy: {
-        createdAt: 'desc',
+      orderBy: { createdAt: 'desc' },
+      include: {
+        category: true,
+        property: true,
       },
     }),
-    prisma.room.count({
-      where: whereConditions,
-    }),
+    prisma.room.count({ where: whereConditions }),
   ]);
 
   return {
@@ -106,13 +108,18 @@ const getAllRooms = async (query: Record<string, unknown>) => {
   };
 };
 
-const getSingleRoom = async (id: string) => {
+const getSingleRoom = async (idOrSlug: string) => {
+  const isObjectId = OBJECT_ID_REGEX.test(idOrSlug);
   const room = await prisma.room.findFirst({
-    where: { id, isDeleted: false },
+    where: isObjectId ? { id: idOrSlug } : { slug: idOrSlug },
+    include: {
+      category: true,
+      property: true,
+    },
   });
 
   if (!room) {
-    throw new ApiError(404, 'Room not found');
+    throw new ApiError(status.NOT_FOUND, 'Room not found');
   }
 
   return room;
@@ -120,49 +127,79 @@ const getSingleRoom = async (id: string) => {
 
 const updateRoom = async (
   id: string,
-  payload: any,
-  files?: Express.Multer.File[]
+  payload: IUpdateRoomPayload,
+  files?: Express.Multer.File[],
 ) => {
-  const existingRoom = await prisma.room.findFirst({
-    where: { id, isDeleted: false },
-  });
+  const existingRoom = await prisma.room.findFirst({ where: { id } });
 
   if (!existingRoom) {
-    throw new ApiError(404, 'Room not found');
+    throw new ApiError(status.NOT_FOUND, 'Room not found');
   }
 
-  const newImageUrls: string[] = [];
-  if (files && Array.isArray(files) && files.length > 0) {
-    for (const file of files) {
-      const url = await uploadToCloudinary(file.buffer, 'explorify/rooms');
-      newImageUrls.push(url);
+  if (payload.roomNumber && payload.roomNumber !== existingRoom.roomNumber) {
+    const duplicate = await prisma.room.findFirst({
+      where: {
+        id: { not: id },
+        roomNumber: payload.roomNumber,
+        propertyId: existingRoom.propertyId,
+      },
+    });
+
+    if (duplicate) {
+      throw new ApiError(status.CONFLICT, 'Room number already exists in this property');
     }
   }
 
-  const room = await prisma.room.update({
+  const uploadedUrls = await uploadFiles(files);
+  const nextImages =
+    uploadedUrls.length > 0
+      ? Array.from(new Set([...(payload.images ?? existingRoom.images ?? []), ...uploadedUrls]))
+      : payload.images;
+
+  return prisma.room.update({
     where: { id },
     data: {
-      ...payload,
+      ...(payload.roomNumber !== undefined && { roomNumber: payload.roomNumber }),
+      ...(payload.categoryId !== undefined && { categoryId: payload.categoryId }),
+      ...(payload.slug !== undefined && { slug: payload.slug }),
+      ...(payload.title !== undefined && { title: payload.title }),
+      ...(payload.floor !== undefined && { floor: Number(payload.floor) }),
+      ...(payload.beds !== undefined && { beds: payload.beds }),
+      ...(payload.size !== undefined && { size: payload.size }),
+      ...(payload.amenities !== undefined && { amenities: payload.amenities }),
+      ...(nextImages !== undefined && { images: nextImages }),
+      ...(payload.isActive !== undefined && { isActive: payload.isActive }),
+      ...(payload.status !== undefined && { status: payload.status }),
+    },
+    include: {
+      category: true,
+      property: true,
     },
   });
-
-  return room;
 };
 
 const deleteRoom = async (id: string) => {
-  const existingRoom = await prisma.room.findFirst({
-    where: { id, isDeleted: false },
-  });
+  const existingRoom = await prisma.room.findFirst({ where: { id } });
 
   if (!existingRoom) {
-    throw new ApiError(404, 'Room not found');
+    throw new ApiError(status.NOT_FOUND, 'Room not found');
   }
 
-  const room = await prisma.room.delete({
-    where: { id },
+  const activeBookings = await prisma.booking.count({
+    where: {
+      roomId: id,
+      status: { in: [BookingStatus.PENDING, BookingStatus.CONFIRMED, BookingStatus.CHECKED_IN] },
+    },
   });
 
-  return room;
+  if (activeBookings > 0) {
+    return prisma.room.update({
+      where: { id },
+      data: { isActive: false },
+    });
+  }
+
+  return prisma.room.delete({ where: { id } });
 };
 
 export const RoomService = {

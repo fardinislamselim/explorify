@@ -22,17 +22,8 @@ router.post('/resend-otp', validateRequest(resendOtpSchema), AuthController.rese
 router.post('/login', validateRequest(loginSchema), AuthController.login);
 router.post('/verify-login-otp', validateRequest(verifyLoginOtpSchema), AuthController.verifyLoginOtp);
 router.post('/refresh-token', validateRequest(refreshTokenSchema), AuthController.refreshToken);
-router.post(
-  '/forgot-password',
-  validateRequest(forgotPasswordSchema),
-  AuthController.forgotPassword,
-);
+router.post('/forgot-password', validateRequest(forgotPasswordSchema), AuthController.forgotPassword);
 router.post('/verify-reset-otp', validateRequest(verifyOtpSchema), AuthController.verifyResetOtp);
-router.post(
-  '/verify-reset-otp',
-  validateRequest(verifyOtpSchema),
-  AuthController.verifyResetOtp,
-);
 router.post('/reset-password', validateRequest(resetPasswordSchema), AuthController.resetPassword);
 router.post(
   '/change-password',
