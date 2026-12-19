@@ -1,5 +1,5 @@
 import { Prisma } from '@prisma/client';
-import status from 'http-status';
+import status from '../utils/httpStatus';
 import { MESSAGES } from '../constants/messages';
 import { IErrorSource, IGenericErrorResponse } from './ApiError';
 

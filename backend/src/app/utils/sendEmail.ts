@@ -1,5 +1,5 @@
 import ejs from 'ejs';
-import status from 'http-status';
+import status from './httpStatus';
 import nodemailer from 'nodemailer';
 import path from 'path';
 import { config } from '../config';

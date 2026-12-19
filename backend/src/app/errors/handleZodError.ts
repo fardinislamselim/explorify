@@ -1,4 +1,4 @@
-import status from 'http-status';
+import status from '../utils/httpStatus';
 import { ZodError } from 'zod';
 import { MESSAGES } from '../constants/messages';
 import { IErrorSource, IGenericErrorResponse } from './ApiError';

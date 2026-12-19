@@ -1,6 +1,6 @@
 import { Prisma } from '@prisma/client';
 import { ErrorRequestHandler } from 'express';
-import status from 'http-status';
+import status from '../utils/httpStatus';
 import { ZodError } from 'zod';
 import { config } from '../config';
 import { MESSAGES } from '../constants/messages';
