@@ -1,6 +1,11 @@
 # Explorify Backend
 
-Node.js, Express, TypeScript, Prisma, এবং MongoDB দিয়ে তৈরি Explorify-এর ব্যাকএন্ড সার্ভিস—যাতে OTP-ভিত্তিক Auth, Property/Room Category/Booking/Review ম্যানেজমেন্ট, Billing, এবং Stripe ও SSLCommerz পেমেন্ট ইন্টিগ্রেশন রয়েছে।
+A backend service for Explorify built with Node.js, Express, TypeScript, Prisma, and MongoDB—featuring OTP-based authentication, Property/Room Category/Booking/Review management, Billing, and Stripe & SSLCommerz payment integrations.
+
+## Live Deployment
+
+* **Production URL:** `[https://hotel-backend-a545oqu0n-disentra.vercel.app/](https://hotel-backend-a545oqu0n-disentra.vercel.app/)`
+* **Health Check:** `[https://hotel-backend-a545oqu0n-disentra.vercel.app/api/v1/health](https://hotel-backend-a545oqu0n-disentra.vercel.app/api/v1/health)`
 
 ---
 
@@ -11,14 +16,16 @@ Node.js, Express, TypeScript, Prisma, এবং MongoDB দিয়ে তৈর�
 * **Authentication & Security:** JWT (`HS256`), `bcryptjs`, `cookie-parser`, `helmet`, `cors`, `express-rate-limit`
 * **Payments:** Stripe (PaymentIntents + raw webhook verification), SSLCommerz (HTTPS API flow)
 * **Media & Mail:** Cloudinary, Nodemailer (SMTP)
-* **Logging & Tooling:** Morgan, ESLint, TypeScript (`tsc`)
+* **Logging & Tooling:** Winston (console-only on serverless runtimes, daily rotating files locally), Morgan, ESLint, TypeScript (`tsc`)
 
 ---
 
-## Project Structure (Observed)
+## Project Structure
 
 ```text
 backend/
+├── api/
+│   └── index.ts                      # Vercel serverless entry point
 ├── src/
 │   ├── app.ts                        # Express app, rate limiters, raw webhook, CORS, error handlers
 │   ├── server.ts                     # DB connect, conditional DNS fallback, graceful shutdown
@@ -40,6 +47,7 @@ backend/
 │   │   ├── routes/                   # Route aggregator (/api/v1)
 │   │   └── utils/                    # catchAsync, sendResponse, httpStatus, stripe, sslcommerz
 │   └── types/                        # Express request augmentations (e.g., IAuthUser)
+├── vercel.json                       # Vercel routing & build configuration
 └── .env.example
 ```
 
@@ -47,18 +55,19 @@ backend/
 
 ## Security & Hardening Highlights
 
-* **Rate Limiting:** General API limiter এবং `/api/v1/auth`-এর জন্য আলাদা brute-force/OTP limiter (`express-rate-limit`)।
-* **Webhook Raw Body Ordering:** `express.json()`-এর আগে `/api/v1/payments/webhook`-এ `express.raw({ type: 'application/json' })` মাউন্ট করা।
-* **Auth & RBAC:** `Bearer` header ও `accessToken` cookie fallback, `HS256` algorithm enforcement, DB-backed `isDeleted`/blocked/verification চেক, এবং role normalization (`ROOM-KEEPER` / `ROOM_KEEPER` -> `HOUSEKEEPING`)।
-* **Payment Hardening:** Stripe-এ explicit `apiVersion`, webhook signature error-এ `{ cause: err }`, এবং SSLCommerz-এ `https.request` ও safe string length চেক।
-* **Proxy & DNS Safety:** `trust proxy`, `x-powered-by` disable, এবং `ENABLE_PUBLIC_DNS_OVERRIDE=true` হলেই conditional DNS override।
-* **Graceful Shutdown:** `SIGTERM`, `SIGINT`, `unhandledRejection`, এবং `uncaughtException`-এ HTTP server close ও Prisma disconnect।
+* **Rate Limiting:** General API limiter and a dedicated brute-force/OTP limiter for `/api/v1/auth` (`express-rate-limit`).
+* **Webhook Raw Body Ordering:** `express.raw({ type: 'application/json' })` mounted on `/api/v1/payments/webhook` before `express.json()`.
+* **Auth & RBAC:** `Bearer` header with `accessToken` cookie fallback, `HS256` algorithm enforcement, DB-backed `isDeleted`/blocked/verification checks, and role normalization (`ROOM-KEEPER` / `ROOM_KEEPER` -> `HOUSEKEEPING`).
+* **Payment Hardening:** Explicit `apiVersion` for Stripe, `{ cause: err }` on webhook signature errors, and `https.request` with safe string length checks for SSLCommerz.
+* **Proxy & DNS Safety:** `trust proxy` enabled, `x-powered-by` disabled, and conditional DNS override only when `ENABLE_PUBLIC_DNS_OVERRIDE=true`.
+* **Serverless-Safe Logging:** Automatically disables file-based log rotation (`winston-daily-rotate-file`) on Vercel/AWS Lambda to prevent read-only filesystem (`EROFS`) crashes.
+* **Graceful Shutdown:** Closes the HTTP server and disconnects Prisma cleanly on `SIGTERM`, `SIGINT`, `unhandledRejection`, and `uncaughtException`.
 
 ---
 
 ## Environment Variables
 
-`.env` 
+Create a `.env` file based on `.env.example`:
 
 ```env
 # Server & Environment
@@ -117,7 +126,7 @@ SSLCOMMERZ_IPN_URL="http://localhost:5000/api/v1/payments/ssl/ipn"
 # 1. Install dependencies
 npm install
 
-# 2. Generate Prisma client (if Prisma is configured)
+# 2. Generate Prisma client
 npx prisma generate
 
 # 3. Start development server
@@ -140,9 +149,20 @@ npm run build
 * **Room Categories:** `GET /room-categories`, `POST /room-categories`, `GET /room-categories/:id`, `PATCH /room-categories/:id`, `DELETE /room-categories/:id`
 * **Bookings:** `GET /bookings`, `POST /bookings`, `GET /bookings/:id`, `PATCH /bookings/:id/status`
 * **Reviews:** `GET /reviews`, `GET /reviews/room/:roomId`, `POST /reviews`, `PATCH /reviews/:id`, `PATCH /reviews/:id/reply`, `DELETE /reviews/:id`
-* **Billing:** Booking invoice fetch ও extra charge update
+* **Billing:** Booking invoice fetch and extra charge updates
 * **Dashboard:** Overview stats, today's operations, revenue report
 * **Payments:** Stripe payment intent + `POST /payments/webhook`; SSLCommerz init + `success`, `fail`, `cancel`, `ipn` callbacks
 
 ---
-#THANK YOU
+
+## Deployment (Vercel)
+
+This project is deployed to Vercel as a serverless Express application using `npm` (`prisma generate && tsc`):
+
+```bash
+vercel --prod
+```
+
+---
+
+# THANK YOU
