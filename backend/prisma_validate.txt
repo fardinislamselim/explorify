@@ -1,9 +1,0 @@
-﻿node.exe : Environment variables loaded from .env
-At line:1 char:1
-+ & "C:\Program Files\nodejs/node.exe" "C:\Program Files\nodejs/node_mo ...
-+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-    + CategoryInfo          : NotSpecified: (Environment variables loaded from .env:String) [], RemoteException
-    + FullyQualifiedErrorId : NativeCommandError
- 
-Prisma schema loaded from prisma\schema.prisma
-The schema at prisma\schema.prisma is valid ≡ƒÜÇ
