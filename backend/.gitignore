@@ -100,3 +100,4 @@ uploads/
 # Runtime stuff
 *.pid
 *.seed
+.vercel
