@@ -3,7 +3,7 @@ import cors from 'cors';
 import express, { Application, Request, Response } from 'express';
 import rateLimit from 'express-rate-limit';
 import helmet from 'helmet';
-import status from '../src/app/utils/httpStatus';
+import status from './app/utils/httpStatus';
 import morgan from 'morgan';
 import router from './app/routes';
 import { HealthService } from './app/modules/health/health.service';
